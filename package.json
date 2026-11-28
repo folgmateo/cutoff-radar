@@ -12,5 +12,7 @@
   "author": "Mateo Folgar (https://github.com/folgmateo)",
   "license": "MIT",
   "engines": { "node": ">=22" },
-  "repository": { "type": "git", "url": "git+https://github.com/folgmateo/cutoff-radar.git" }
+  "repository": { "type": "git", "url": "git+https://github.com/folgmateo/cutoff-radar.git" },
+  "bugs": { "url": "https://github.com/folgmateo/cutoff-radar/issues" },
+  "homepage": "https://github.com/folgmateo/cutoff-radar#readme"
 }

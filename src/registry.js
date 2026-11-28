@@ -1,4 +1,5 @@
 import { mkdirSync, readFileSync, writeFileSync, statSync } from "node:fs";
+import { createHash } from "node:crypto";
 import { join } from "node:path";
 import { homedir } from "node:os";
 import { normalizePy } from "./lockfiles.js";
@@ -17,7 +18,9 @@ const cleanRepo = (u) => (typeof u === "string" ? u : u?.url || "")
 
 /** Normalized metadata: { name, releases: { version: ISO date }, latest, links: { repo, homepage, changelog, docs } } */
 export async function fetchMeta(ecosystem, name, { npmRegistry = DEFAULTS.npmRegistry, pypi = DEFAULTS.pypi, cache = true, fetchImpl = fetch } = {}) {
-  const key = `${ecosystem}-${(ecosystem === "pypi" ? normalizePy(name) : name).replace(/[\/@]/g, "_")}.json`;
+  // the registry is part of the key: a mirror must not serve (or be served) npm's cached data
+  const base = ecosystem === "npm" ? npmRegistry : pypi;
+  const key = `${ecosystem}-${createHash("sha1").update(base).digest("hex").slice(0, 8)}-${(ecosystem === "pypi" ? normalizePy(name) : name).replace(/[\/@]/g, "_")}.json`;
   const file = join(cacheDir(), key);
   if (cache) {
     try { if (Date.now() - statSync(file).mtimeMs < TTL_MS) return JSON.parse(readFileSync(file, "utf8")); } catch {} // cheat-guard: allow cache miss is normal
@@ -36,6 +39,9 @@ export async function fetchMeta(ecosystem, name, { npmRegistry = DEFAULTS.npmReg
   return meta;
 }
 
+/** The useful code (ECONNREFUSED, ENOTFOUND...) sits deeper in fetch's cause chain. */
+const errorCode = (e) => { for (let c = e; c; c = c.cause) if (c.code) return c.code; return e.message; };
+
 async function getWithRetry(url, fetchImpl, tries = 3) {
   for (let i = 1; ; i++) {
     try {
@@ -43,7 +49,7 @@ async function getWithRetry(url, fetchImpl, tries = 3) {
       if (res.status >= 500 && i < tries) throw new Error(`HTTP ${res.status}`);
       return res;
     } catch (e) {
-      if (i >= tries) throw e;
+      if (i >= tries) throw new Error(`${url}: ${errorCode(e)}`, { cause: e }); // "fetch failed" alone doesn't say what failed
       await new Promise((r) => setTimeout(r, 300 * i));
     }
   }
