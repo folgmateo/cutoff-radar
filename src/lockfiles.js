@@ -99,7 +99,7 @@ function pyDirect(root, { dev }) {
     if (isDev && !dev) continue;
     for (const raw of read(join(root, f)).split(/\r?\n/)) {
       const lineText = raw.replace(/\s+#.*$/, "").trim();
-      if (!lineText || lineText.startsWith("#") || lineText.startsWith("-")) continue;
+      if (!lineText || lineText.startsWith("#") || lineText.startsWith("-") || lineText.includes("://")) continue; // URLs and git refs have no registry name
       const m = /^([A-Za-z0-9][A-Za-z0-9._-]*)(?:\[[^\]]*\])?\s*(?:===?\s*([0-9][^\s;,]*))?/.exec(lineText);
       if (m) out.push({ name: m[1], pinned: m[2] && !m[2].includes("*") ? m[2] : null, dev: isDev, from: f });
     }
@@ -111,10 +111,11 @@ function pyDirect(root, { dev }) {
       if (!block || (isDev && !dev)) return;
       for (const m of block.matchAll(/["']([A-Za-z0-9][A-Za-z0-9._-]*)(?:\[[^\]]*\])?\s*(?:==\s*([0-9][^"',;\s]*))?[^"']*["']/g)) out.push({ name: m[1], pinned: m[2] || null, dev: isDev, from: "pyproject.toml" });
     };
-    add(/^\s*dependencies\s*=\s*\[([\s\S]*?)\]/m.exec(text)?.[1], false);
+    // arrays end at the first `]` outside quotes, so `"uvicorn[standard]"` doesn't cut the list short
+    add(/^\s*dependencies\s*=\s*\[((?:"[^"]*"|'[^']*'|[^\]"'])*)\]/m.exec(text)?.[1], false);
     // PEP 735 dependency groups and uv's dev-dependencies
-    for (const m of text.matchAll(/^\s*(?:dev|test|lint|docs?)\s*=\s*\[([\s\S]*?)\]/gm)) add(m[1], true);
-    for (const m of text.matchAll(/^\s*dev-dependencies\s*=\s*\[([\s\S]*?)\]/gm)) add(m[1], true);
+    for (const m of text.matchAll(/^\s*(?:dev|test|lint|docs?)\s*=\s*\[((?:"[^"]*"|'[^']*'|[^\]"'])*)\]/gm)) add(m[1], true);
+    for (const m of text.matchAll(/^\s*dev-dependencies\s*=\s*\[((?:"[^"]*"|'[^']*'|[^\]"'])*)\]/gm)) add(m[1], true);
     // Poetry tables
     const poetry = (header, isDev) => {
       const sec = new RegExp(`^\\[${header.replace(/\./g, "\\.")}\\]\\s*\\n([\\s\\S]*?)(?=^\\[|(?![\\s\\S]))`, "m").exec(text)?.[1];

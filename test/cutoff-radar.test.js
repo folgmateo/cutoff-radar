@@ -1,9 +1,13 @@
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { radar, parseCutoff, defaultCutoff, classify } from "../src/analyze.js";
 import { readDependencies } from "../src/lockfiles.js";
+import { fetchMeta } from "../src/registry.js";
 import { toMarkdown } from "../src/format.js";
 import { line, parse } from "../src/version.js";
 import { project, fakeRegistry } from "./helpers.js";
@@ -120,6 +124,39 @@ test("Python: requirements pins, pyproject + uv.lock, normalized names", async (
   assert.deepEqual(readDependencies(poetry).map((d) => [d.name, d.version]), [["pydantic", "2.11.0"], ["fast-thing", "0.2.0"]]);
 });
 
+test("Python: extras in pyproject arrays don't cut the list short; URL requirements are ignored", () => {
+  const extras = project({
+    "pyproject.toml": '[project]\ndependencies = [\n  "uvicorn[standard]>=0.30",\n  "pydantic==2.11.0",\n]\n',
+    "uv.lock": '[[package]]\nname = "uvicorn"\nversion = "0.30.0"\n\n[[package]]\nname = "pydantic"\nversion = "2.11.0"\n',
+  });
+  assert.deepEqual(readDependencies(extras).map((d) => [d.name, d.version]), [["uvicorn", "0.30.0"], ["pydantic", "2.11.0"]]);
+  const urls = project({ "requirements.txt": "git+https://github.com/a/git.git\nhttps://x.org/https-1.0.whl\nrequests==2.32.3\n", "uv.lock": '[[package]]\nname = "git"\nversion = "1.0.0"\n' });
+  assert.deepEqual(readDependencies(urls).map((d) => d.name), ["requests"]);
+});
+
+test("cache is keyed by registry: a mirror never reads npm's cached data", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "cutoff-radar-cache-"));
+  const oldCache = process.env.XDG_CACHE_HOME;
+  process.env.XDG_CACHE_HOME = dir;
+  const mirror = await fakeRegistry({ npm: { zod: { "9.0.0": "2030-01-01" } } });
+  try {
+    assert.equal((await fetchMeta("npm", "zod", { npmRegistry: reg.npmRegistry })).latest, "4.1.0");
+    assert.equal((await fetchMeta("npm", "zod", { npmRegistry: mirror.npmRegistry })).latest, "9.0.0");
+  } finally {
+    await mirror.close();
+    process.env.XDG_CACHE_HOME = oldCache;
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("unreachable registry: the error names the URL and the cause", async () => {
+  const dead = await fakeRegistry({}); // a port that was just closed
+  await dead.close();
+  const r = await radar(project({ "package.json": { dependencies: { zod: "4.0.0" } } }), { cutoff: "2025-01", cache: false, npmRegistry: dead.npmRegistry });
+  assert.equal(r.summary.errors, 1);
+  assert.equal(r.errors[0].error, `${dead.npmRegistry}/zod: ECONNREFUSED`);
+});
+
 test("skips non-registry deps, reports unknown packages", async () => {
   const dir = project({ "package.json": { dependencies: { local: "file:../local", gh: "github:a/b", ws: "workspace:*", ghost: "1.0.0" } } });
   const r = await radar(dir, opts("2025-01"));
@@ -163,4 +200,12 @@ test("CLI: text, json, fail-on, env cutoff, bad input", async () => {
   assert.match((await cli([dir])).stderr, /no --cutoff given/);
   assert.equal((await cli([dir, "--cutoff", "soon"])).status, 2);
   assert.equal((await cli([dir, "--fail-on", "maybe"])).status, 2);
+});
+
+test("CLI: malformed package.json is a clean error, not a stack trace", async () => {
+  const dir = project({ "package.json": '{ "dependencies": ' });
+  const r = await cli([dir, "--cutoff", "2025-01"]);
+  assert.equal(r.status, 2);
+  assert.match(r.stderr, /^error: /m);
+  assert.doesNotMatch(r.stderr, /\n\s+at /);
 });

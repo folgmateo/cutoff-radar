@@ -52,7 +52,9 @@ if (!existsSync(root)) { console.error(`No such directory: ${root}`); process.ex
 const opts = { cutoff, dev: !o["no-dev"], cache: !o["no-cache"] };
 if (o["npm-registry"]) opts.npmRegistry = o["npm-registry"];
 if (o.pypi) opts.pypi = o.pypi;
-const report = await radar(root, opts);
+let report;
+try { report = await radar(root, opts); }
+catch (e) { console.error(`error: ${e.message}`); process.exit(2); } // e.g. malformed package.json or lockfile
 if (!report.dependencies.length && !o.json) {
   console.error(`No npm or Python dependencies found in ${root}`);
   process.exit(0);
@@ -62,4 +64,4 @@ console.log(o.json ? JSON.stringify(report, null, 2) : o.markdown ? toMarkdown(r
 for (const e of report.errors) console.error(`warning: could not look up ${e.ecosystem}:${e.name}: ${e.error}`);
 const s = report.summary;
 const fail = o["fail-on"] === "new-api" ? s.newApi > 0 : o["fail-on"] === "new-release" ? s.newApi + s.newRelease > 0 : false;
-process.exit(fail ? 1 : 0);
+process.exitCode = fail ? 1 : 0; // not process.exit(): it can cut off piped stdout
