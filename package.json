@@ -1,0 +1,16 @@
+{
+  "name": "cutoff-radar",
+  "version": "1.0.0",
+  "description": "Find the dependencies your AI coding agent has never seen: installed versions released after the model's training cutoff. npm + PyPI, zero dependencies.",
+  "type": "module",
+  "main": "src/analyze.js",
+  "exports": { ".": "./src/analyze.js", "./format": "./src/format.js" },
+  "bin": { "cutoff-radar": "bin/cutoff-radar.js" },
+  "files": ["bin", "src", "skills"],
+  "scripts": { "test": "node --test test/*.test.js" },
+  "keywords": ["ai-agents", "agent-skills", "llm", "knowledge-cutoff", "dependencies", "cursor", "claude-code", "codex", "npm", "pypi"],
+  "author": "Mateo Folgar (https://github.com/folgmateo)",
+  "license": "MIT",
+  "engines": { "node": ">=22" },
+  "repository": { "type": "git", "url": "git+https://github.com/folgmateo/cutoff-radar.git" }
+}

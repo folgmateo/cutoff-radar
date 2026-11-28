@@ -1,0 +1,54 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  schedule:
+    - cron: "17 6 * * 1" # weekly: the live smoke test catches registry API changes
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        node: [22, 24, 26]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node }}
+      - run: npm test
+
+  live:
+    # real npm registry + PyPI
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: zod 4 and pydantic 2 against a 2025-01 cutoff
+        run: |
+          mkdir -p /tmp/p && cd /tmp/p
+          echo '{"dependencies":{"zod":"4.0.0","lodash":"4.17.21"}}' > package.json
+          echo 'pydantic==2.9.2' > requirements.txt
+          node "$GITHUB_WORKSPACE/bin/cutoff-radar.js" --cutoff 2025-01 --all
+          node "$GITHUB_WORKSPACE/bin/cutoff-radar.js" --cutoff 2025-01 --json > r.json
+          node -e '
+            const r = require("/tmp/p/r.json");
+            const s = Object.fromEntries(r.dependencies.map((d) => [d.name, d.status]));
+            const want = { zod: "new-api", lodash: "known", pydantic: "known" };
+            for (const [k, v] of Object.entries(want)) if (s[k] !== v) { console.error(`${k}: expected ${v}, got ${s[k]}`); process.exit(1); }
+          '
+          node "$GITHUB_WORKSPACE/bin/cutoff-radar.js" --cutoff 2025-01 --fail-on new-api && exit 1 || echo "fail-on works"
+
+  skill:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: folgmateo/agent-skills-lint@main
+        with:
+          path: skills
+          strict: "true"
+          lang: en
